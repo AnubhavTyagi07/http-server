@@ -33,12 +33,32 @@ int main(void) {
         return 1;
     }
     printf("Listening on port 8080\n");
-    pause();   // temporary: keeps the server running
     // 5. loop forever:
     //      accept()
     //      read() the request into a buffer and print it
     //      write() the HTTP response
     //      close() the client socket
+    while (1) {
+        int client_fd = accept(server_fd, NULL, NULL);
+        if (client_fd == -1) {
+            perror("accept");
+            continue;
+        }
 
+        char buffer[4096];
+        ssize_t n = read(client_fd, buffer, sizeof(buffer) - 1);
+        if (n > 0) {
+            buffer[n] = '\0';
+            printf("%s\n", buffer);
+
+            const char *response =
+                "HTTP/1.1 200 OK\r\n"
+                "Content-Type: text/plain\r\n"
+                "Content-Length: 5\r\n"
+                "\r\n"
+                "Hello";
+            write(client_fd, response, strlen(response));        }
+        close(client_fd);
+    }
     return 0;
 }
