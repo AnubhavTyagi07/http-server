@@ -1,64 +1,69 @@
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <arpa/inet.h>
 #include <sys/socket.h>
 
 int main(void) {
-    // 1. socket(): create a TCP socket (AF_INET, SOCK_STREAM)
+    // Create a TCP socket
     int server_fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (server_fd == -1) {
-        perror("socket");
-        return 1;
-    }
-    printf("Socket created, fd = %d\n", server_fd);
-    // 2. fill a struct sockaddr_in: family, address, port 8080
-    //    hint: look up htons() and INADDR_ANY
+    if (server_fd == -1) { perror("socket"); return 1; }
 
-    // 3. bind()
+    // Set the address and port
     struct sockaddr_in addr = {0};
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = INADDR_ANY;
     addr.sin_port = htons(8080);
 
+    // Claim the port and start listening
     if (bind(server_fd, (struct sockaddr *)&addr, sizeof(addr)) == -1) {
         perror("bind");
         return 1;
     }
-    printf("Bound to port 8080\n");
-    // 4. listen()
-    if (listen(server_fd, 10) == -1) {
-        perror("listen");
-        return 1;
-    }
+    if (listen(server_fd, 10) == -1) { perror("listen"); return 1; }
     printf("Listening on port 8080\n");
-    // 5. loop forever:
-    //      accept()
-    //      read() the request into a buffer and print it
-    //      write() the HTTP response
-    //      close() the client socket
+
+    // Handle one client at a time
     while (1) {
         int client_fd = accept(server_fd, NULL, NULL);
-        if (client_fd == -1) {
-            perror("accept");
-            continue;
-        }
+        if (client_fd == -1) { perror("accept"); continue; }
 
         char buffer[4096];
         ssize_t n = read(client_fd, buffer, sizeof(buffer) - 1);
         if (n > 0) {
             buffer[n] = '\0';
-            printf("%s\n", buffer);
 
-            const char *response =
-                "HTTP/1.1 200 OK\r\n"
-                "Content-Type: text/plain\r\n"
-                "Content-Length: 5\r\n"
-                "\r\n"
-                "Hello";
-            write(client_fd, response, strlen(response));        }
+            // Get the method and path from the request
+            char method[8] = "", path[1024] = "";
+            sscanf(buffer, "%7s %1023s", method, path);
+            printf("Method: %s, Path: %s\n", method, path);
+
+            // Choose the reply
+            const char *status = "200 OK";
+            const char *body;
+
+            if (strcmp(path, "/") == 0) {
+                body = "Home page";
+            } else if (strcmp(path, "/about") == 0) {
+                body = "About: HTTP server written in C";
+            } else if (strcmp(path, "/contact") == 0) {
+                body = "Contact: Anubhav Tyagi";
+            } else {
+                status = "404 Not Found";
+                body = "Page not found";
+            }
+
+            // Build and send the response
+            char response[2048];
+            snprintf(response, sizeof(response),
+                     "HTTP/1.1 %s\r\n"
+                     "Content-Type: text/plain\r\n"
+                     "Content-Length: %zu\r\n"
+                     "\r\n"
+                     "%s",
+                     status, strlen(body), body);
+            write(client_fd, response, strlen(response));
+        }
         close(client_fd);
     }
-    return 0;
 }
