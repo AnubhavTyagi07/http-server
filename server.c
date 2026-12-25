@@ -9,6 +9,10 @@ int main(void) {
     int server_fd = socket(AF_INET, SOCK_STREAM, 0);
     if (server_fd == -1) { perror("socket"); return 1; }
 
+    // Allow a quick restart on the same port
+    int opt = 1;
+    setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+
     // Set the address and port
     struct sockaddr_in addr = {0};
     addr.sin_family = AF_INET;
@@ -38,12 +42,24 @@ int main(void) {
             sscanf(buffer, "%7s %1023s", method, path);
             printf("Method: %s, Path: %s\n", method, path);
 
-            // Choose the reply
             const char *status = "200 OK";
+            const char *type = "text/plain";
             const char *body;
+            char page[8192];
 
+            // Choose the reply
             if (strcmp(path, "/") == 0) {
-                body = "Home page";
+                FILE *f = fopen("www/index.html", "r");
+                if (f) {
+                    size_t len = fread(page, 1, sizeof(page) - 1, f);
+                    page[len] = '\0';
+                    fclose(f);
+                    body = page;
+                    type = "text/html";
+                } else {
+                    status = "500 Internal Server Error";
+                    body = "Could not read file";
+                }
             } else if (strcmp(path, "/about") == 0) {
                 body = "About: HTTP server written in C";
             } else if (strcmp(path, "/contact") == 0) {
@@ -53,16 +69,16 @@ int main(void) {
                 body = "Page not found";
             }
 
-            // Build and send the response
-            char response[2048];
-            snprintf(response, sizeof(response),
+            // Send the headers, then the body
+            char header[256];
+            snprintf(header, sizeof(header),
                      "HTTP/1.1 %s\r\n"
-                     "Content-Type: text/plain\r\n"
+                     "Content-Type: %s\r\n"
                      "Content-Length: %zu\r\n"
-                     "\r\n"
-                     "%s",
-                     status, strlen(body), body);
-            write(client_fd, response, strlen(response));
+                     "\r\n",
+                     status, type, strlen(body));
+            write(client_fd, header, strlen(header));
+            write(client_fd, body, strlen(body));
         }
         close(client_fd);
     }
