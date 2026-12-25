@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <signal.h>
 #include <string.h>
 #include <unistd.h>
 #include <arpa/inet.h>
@@ -27,10 +28,17 @@ int main(void) {
     if (listen(server_fd, 10) == -1) { perror("listen"); return 1; }
     printf("Listening on port 8080\n");
 
-    // Handle one client at a time
+    signal(SIGCHLD, SIG_IGN);   // clean up finished children
+
     while (1) {
         int client_fd = accept(server_fd, NULL, NULL);
         if (client_fd == -1) { perror("accept"); continue; }
+
+        // One child process per client
+        pid_t pid = fork();
+        if (pid == -1) { perror("fork"); close(client_fd); continue; }
+        if (pid > 0) { close(client_fd); continue; }  // parent: wait for next client
+        close(server_fd);                             // child: handle this client
 
         char buffer[4096];
         ssize_t n = read(client_fd, buffer, sizeof(buffer) - 1);
@@ -75,11 +83,14 @@ int main(void) {
                      "HTTP/1.1 %s\r\n"
                      "Content-Type: %s\r\n"
                      "Content-Length: %zu\r\n"
+                     "Connection: close\r\n"
                      "\r\n",
                      status, type, strlen(body));
             write(client_fd, header, strlen(header));
             write(client_fd, body, strlen(body));
         }
         close(client_fd);
+        _exit(0);   // child is finished
     }
 }
+
